@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Admin Dashboard</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; font-family: 'Inter', sans-serif; }
+.glass { background: rgba(255, 255, 255, 0.08); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 1rem; box-shadow: 0 0 25px rgba(0, 255, 255, 0.4); }
+.rgb-glow { animation: rgbGlow 4s infinite alternate; }
+@keyframes rgbGlow {
+  0% { box-shadow: 0 0 20px #ff00ff, 0 0 40px #00ffff, 0 0 60px #00ff66; }
+  50% { box-shadow: 0 0 25px #00ffff, 0 0 45px #ff0066, 0 0 65px #6600ff; }
+  100% { box-shadow: 0 0 20px #00ffcc, 0 0 40px #ff00ff, 0 0 60px #00ff66; }
+}
+button { transition: all 0.2s ease; }
+button:hover { transform: scale(1.05); filter: brightness(1.2); }
+input { color: black; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+<!-- Login Section -->
+<div id="loginSection" class="glass p-6 w-full max-w-sm space-y-4">
+  <h2 class="text-xl font-bold">Admin Login</h2>
+  <input id="loginEmail" type="email" placeholder="Email" class="p-2 rounded text-black w-full" />
+  <input id="loginPassword" type="password" placeholder="Password" class="p-2 rounded text-black w-full" />
+  <button id="loginBtn" class="bg-cyan-500 px-3 py-1 rounded w-full rgb-glow">Login</button>
+</div>
+
+<!-- Dashboard Section -->
+<div id="dashboardSection" class="w-full max-w-6xl space-y-6 hidden">
+
+  <!-- Top Bar -->
+  <div class="flex justify-between items-center glass p-4 rgb-glow">
+    <div>
+      <h2 class="text-xl font-bold">Messages Dashboard</h2>
+      <p id="loggedInUser" class="text-sm text-cyan-300"></p>
+    </div>
+    <div class="flex space-x-2 items-center">
+      <input id="searchInput" type="text" placeholder="Search..." class="p-2 rounded text-black" />
+      <button id="exportBtn" class="bg-green-500 px-3 py-1 rounded rgb-glow">Export CSV</button>
+      <button id="logoutBtn" class="bg-red-500 px-3 py-1 rounded rgb-glow">Logout</button>
+    </div>
+  </div>
+
+  <!-- Messages Table -->
+  <div class="glass p-4 rgb-glow overflow-x-auto">
+    <h3 class="text-lg font-semibold mb-3">Messages</h3>
+    <table class="w-full text-left text-sm border-collapse">
+      <thead class="border-b border-cyan-600 text-cyan-300">
+        <tr>
+          <th class="p-2">Name</th>
+          <th class="p-2">Email</th>
+          <th class="p-2">Subject</th>
+          <th class="p-2">Message</th>
+          <th class="p-2">Date & Time</th>
+          <th class="p-2">Action</th>
+        </tr>
+      </thead>
+      <tbody id="messagesTable"></tbody>
+    </table>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, collection, onSnapshot, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAjbGNKCjR5GFPH5lMlI1bEOvi69CG7_HA",
+  authDomain: "seriana-web-newest.firebaseapp.com",
+  projectId: "seriana-web-newest",
+  storageBucket: "seriana-web-newest.appspot.com",
+  messagingSenderId: "591722947620",
+  appId: "1:591fade1402170be6d24b1",
+  measurementId: "G-H8DJFEKQCW"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+const loginSection = document.getElementById("loginSection");
+const dashboardSection = document.getElementById("dashboardSection");
+const loggedInUser = document.getElementById("loggedInUser");
+const messagesTable = document.getElementById("messagesTable");
+const exportBtn = document.getElementById("exportBtn");
+const logoutBtn = document.getElementById("logoutBtn");
+const searchInput = document.getElementById("searchInput");
+
+let allMessages = [];
+
+// Render messages with full date and color-coding
+function renderMessages(filter = "") {
+  messagesTable.innerHTML = "";
+  allMessages
+    .filter(m => `${m.from_name} ${m.from_email} ${m.subject}`.toLowerCase().includes(filter.toLowerCase()))
+    .forEach(m => {
+      const tr = document.createElement("tr");
+      // Color based on age
+      let ageClass = "";
+      if (m.fullDate) {
+        const msgDate = new Date(m.fullDate);
+        const diffDays = (new Date() - msgDate) / (1000*60*60*24);
+        if (diffDays < 1) ageClass = "bg-green-600/20";
+        else if (diffDays < 7) ageClass = "bg-yellow-500/20";
+        else ageClass = "bg-red-500/20";
+      }
+
+      tr.innerHTML = `
+        <td class="p-2">${m.from_name || ""}</td>
+        <td class="p-2">${m.from_email || ""}</td>
+        <td class="p-2">${m.subject || ""}</td>
+        <td class="p-2">${m.message || ""}</td>
+        <td class="p-2">${m.fullDate || ""}</td>
+        <td class="p-2">
+          <button class="bg-red-500 px-2 py-1 rounded deleteBtn rgb-glow" data-id="${m.id}">Delete</button>
+        </td>`;
+      
+      if (ageClass) tr.classList.add(ageClass);
+      messagesTable.appendChild(tr);
+    });
+
+  document.querySelectorAll(".deleteBtn").forEach(btn => {
+    btn.addEventListener("click", async e => {
+      await deleteDoc(doc(db, "contacts", e.target.dataset.id));
+    });
+  });
+}
+
+// Subscribe to live messages
+function subscribeMessages() {
+  onSnapshot(collection(db, "contacts"), snapshot => {
+    allMessages = snapshot.docs.map(docSnap => {
+      const data = docSnap.data();
+      const fullDate = data.date && data.time ? `${data.date} ${data.time}` : new Date().toLocaleString();
+      return { id: docSnap.id, ...data, fullDate };
+    });
+    allMessages.sort((a,b) => new Date(b.fullDate) - new Date(a.fullDate));
+    renderMessages(searchInput.value);
+  });
+}
+
+searchInput.addEventListener("input", () => renderMessages(searchInput.value));
+
+// Export CSV
+exportBtn.addEventListener("click", () => {
+  let csv = "Name,Email,Subject,Message,Date & Time\n";
+  allMessages.forEach(m => {
+    csv += `"${m.from_name}","${m.from_email}","${m.subject}","${m.message}","${m.fullDate}"\n`;
+  });
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "messages.csv";
+  a.click();
+});
+
+// Logout
+logoutBtn.addEventListener("click", () => signOut(auth));
+
+// Authentication
+document.getElementById("loginBtn").addEventListener("click", async () => {
+  const email = document.getElementById("loginEmail").value;
+  const password = document.getElementById("loginPassword").value;
+  try { await signInWithEmailAndPassword(auth, email, password); }
+  catch(err){ alert("Login failed: " + err.message); }
+});
+
+onAuthStateChanged(auth, user => {
+  if(user){
+    loginSection.classList.add("hidden");
+    dashboardSection.classList.remove("hidden");
+    loggedInUser.textContent = `Logged in as ${user.email}`;
+    subscribeMessages();
+  } else {
+    loginSection.classList.remove("hidden");
+    dashboardSection.classList.add("hidden");
+  }
+});
+</script>
+</body>
+</html>
